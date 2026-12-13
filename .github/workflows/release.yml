@@ -58,6 +58,9 @@ jobs:
           Compress-Archive -Force `
             -Path "Release\osu-relife.exe", "Release\pill.dll", "LICENSE", "README.md" `
             -DestinationPath "dist\Rosu-$title-ifeo.zip"
+          Compress-Archive -Force `
+            -Path "Release\osu-relife-standalone.exe", "LICENSE", "README.md" `
+            -DestinationPath "dist\Rosu-$title-standalone.zip"
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
@@ -68,6 +71,8 @@ jobs:
           files: |
             Release/osu-relife.exe
             Release/osu-relife-portable.exe
+            Release/osu-relife-standalone.exe
             Release/pill.dll
             dist/Rosu-${{ steps.meta.outputs.title }}-portable.zip
             dist/Rosu-${{ steps.meta.outputs.title }}-ifeo.zip
+            dist/Rosu-${{ steps.meta.outputs.title }}-standalone.zip

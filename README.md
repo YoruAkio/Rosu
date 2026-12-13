@@ -10,11 +10,46 @@ Neither the original creator nor the maintainers of this fork are responsible fo
 
 ## Features
 
-- Multiple profiles stored in `%LOCALAPPDATA%\relife_profiles.ini`
-- Profile selector window shown on game launch
+- Multiple profiles (stored next to the executable in portable mode, or in `%LOCALAPPDATA%\relife_profiles.ini` in IFEO mode)
 - Random profile generation (MAC address, serial number, uninstall ID)
 - Custom private server URL input in the portable launcher (leave blank for Bancho, or enter any server host to pass `-devserver <server>` to `osu!.exe`)
 - Static 32-bit builds with no Visual C++ Redistributable or MinGW runtime DLLs required
+
+## How to use
+
+Download the latest release from [GitHub Releases](https://github.com/YoruAkio/Rosu/releases) (latest: [V0.7.0](https://github.com/YoruAkio/Rosu/releases/tag/V0.7.0)).
+
+### Option 1: Portable launcher (recommended)
+
+No administrator rights or registry changes needed.
+
+1. Download `Rosu-V0.7.0-portable.zip` and extract it to any folder. Keep `osu-relife-portable.exe` and `pill.dll` in the same folder.
+2. Run `osu-relife-portable.exe`.
+3. Pick an existing profile from the dropdown, or click `+` to create a new one (`x` deletes the current profile, `Random` generates new MAC/HWID/UninstallID values).
+4. Optional: enter a private server host in `Server URL` (for example `ripple.moe` or `akatsuki.pw`). Leave it blank to play on Bancho. When set, the launcher starts osu! with `-devserver <server>`.
+5. Check the `osu!.exe` path. It auto-detects `osu!.exe` from the current folder or `%LOCALAPPDATA%\osu!\osu!.exe`. If your game is somewhere else, click `...` to browse for it.
+6. Click `Launch osu!`. Your profiles are saved to `relife_profiles.ini` and the osu! path is saved to `relife_portable.ini` in the same folder.
+
+### Option 2: Standalone version (no hooks / no DLL injection)
+
+Modifies machine identifiers directly in the Windows Registry instead of injecting `pill.dll` into `osu!.exe`. No profiles or server URL; requires administrator privileges.
+
+1. Download `Rosu-V0.7.0-standalone.zip` (or `osu-relife-standalone.exe`) and run `osu-relife-standalone.exe` as administrator.
+2. Select your physical network adapter from the `Adapter` dropdown.
+3. Click `Randomize` (or edit the `MAC`, `UninstallID`, and `MachineGuid` fields manually).
+4. Click `Apply Changes`. The tool automatically backs up your original values to `relife_standalone_backup.ini` next to the executable, writes the updated registry values, and briefly restarts the selected network adapter.
+5. Click `Restore Original` at any time to revert to the values saved in `relife_standalone_backup.ini`.
+
+Note: Because this edition uses no hooks or kernel drivers, it changes the network adapter MAC address, `HKCU\Software\osu!\UninstallID`, and `HKLM\SOFTWARE\Microsoft\Cryptography\MachineGuid`, not physical disk firmware serial numbers.
+
+### Option 3: IFEO version (intercepts normal osu! launches)
+
+This version registers an Image File Execution Options debugger key for `osu!.exe` in the Windows registry and requires administrator privileges.
+
+1. Download `Rosu-V0.7.0-ifeo.zip` and extract it to a permanent folder. Keep `osu-relife.exe` and `pill.dll` together.
+2. Run `osu-relife.exe` once and accept the UAC prompt to enable the hook.
+3. Launch `osu!.exe` normally (or with `-devserver <server>` in your shortcut). The profile selector window will appear before the game starts; click `Load/Save` to continue into osu!.
+4. To disable or uninstall the hook, run `osu-relife.exe` again (or run `osu-relife.exe /uninstall` as administrator).
 
 ## What changed in this fork
 
@@ -39,11 +74,12 @@ Then run the build script from the repository root:
 build.bat
 ```
 
-This builds three files in `Release\`:
+This builds four files in `Release\`:
 
 - `Release\osu-relife-portable.exe` (portable launcher, no admin rights or registry changes; keep `pill.dll` in the same folder)
+- `Release\osu-relife-standalone.exe` (standalone machine ID utility, no `pill.dll` or hooks; requires admin)
 - `Release\osu-relife.exe` (IFEO debugger hook version)
-- `Release\pill.dll` (injected hook library used by both)
+- `Release\pill.dll` (injected hook library used by the portable and IFEO versions)
 
 To remove build artifacts, run:
 

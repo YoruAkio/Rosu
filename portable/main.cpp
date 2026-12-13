@@ -250,6 +250,37 @@ static void SavePortableConfig() {
 	out << "osu_path=" << WideToAnsi(g_osuPath) << "\n";
 }
 
+static std::wstring TryReadOsuPathFromRegCommand(HKEY root, const wchar_t* subKey) {
+	HKEY hKey = NULL;
+	if (RegOpenKeyExW(root, subKey, 0, KEY_READ, &hKey) != ERROR_SUCCESS)
+		return L"";
+
+	wchar_t buf[1024] = L"";
+	DWORD size = sizeof(buf) - sizeof(wchar_t);
+	DWORD type = 0;
+	LONG res = RegQueryValueExW(hKey, NULL, NULL, &type, reinterpret_cast<LPBYTE>(buf), &size);
+	RegCloseKey(hKey);
+
+	if (res != ERROR_SUCCESS || (type != REG_SZ && type != REG_EXPAND_SZ))
+		return L"";
+
+	std::wstring cmd(buf);
+	std::wstring exePath;
+	if (!cmd.empty() && cmd.front() == L'"') {
+		size_t endQuote = cmd.find(L'"', 1);
+		if (endQuote != std::wstring::npos)
+			exePath = cmd.substr(1, endQuote - 1);
+	}
+	else {
+		size_t spacePos = cmd.find(L' ');
+		exePath = (spacePos != std::wstring::npos) ? cmd.substr(0, spacePos) : cmd;
+	}
+
+	if (!exePath.empty() && fs::exists(exePath))
+		return exePath;
+	return L"";
+}
+
 static void DetectOsuPath(const std::wstring& cliArg) {
 	if (!cliArg.empty() && fs::exists(cliArg)) {
 		g_osuPath = cliArg;
@@ -279,15 +310,49 @@ static void DetectOsuPath(const std::wstring& cliArg) {
 		return;
 	}
 
-	wchar_t localAppData[MAX_PATH] = L"";
-	DWORD len = GetEnvironmentVariableW(L"LOCALAPPDATA", localAppData, MAX_PATH);
-	if (len > 0 && len < MAX_PATH) {
-		fs::path defaultOsu = fs::path(localAppData) / L"osu!" / L"osu!.exe";
-		if (fs::exists(defaultOsu)) {
-			g_osuPath = defaultOsu.wstring();
+	// Check Windows Registry protocol & file associations registered by osu!
+	const struct { HKEY root; const wchar_t* subKey; } regChecks[] = {
+		{ HKEY_CURRENT_USER,  L"Software\\Classes\\osu\\shell\\open\\command" },
+		{ HKEY_CURRENT_USER,  L"Software\\Classes\\osu!\\shell\\open\\command" },
+		{ HKEY_CLASSES_ROOT,  L"osu\\shell\\open\\command" },
+		{ HKEY_CLASSES_ROOT,  L"osu!\\shell\\open\\command" },
+	};
+	for (const auto& check : regChecks) {
+		std::wstring regPath = TryReadOsuPathFromRegCommand(check.root, check.subKey);
+		if (!regPath.empty()) {
+			g_osuPath = regPath;
 			return;
 		}
 	}
+
+	// Check common default installation directories
+	std::wstring defaultLocalPath;
+	wchar_t envBuf[MAX_PATH] = L"";
+	DWORD len = GetEnvironmentVariableW(L"LOCALAPPDATA", envBuf, MAX_PATH);
+	if (len > 0 && len < MAX_PATH) {
+		fs::path defaultOsu = fs::path(envBuf) / L"osu!" / L"osu!.exe";
+		defaultLocalPath = defaultOsu.wstring();
+		if (fs::exists(defaultOsu)) {
+			g_osuPath = defaultLocalPath;
+			return;
+		}
+	}
+
+	const wchar_t* fallbackPaths[] = {
+		L"C:\\osu!\\osu!.exe",
+		L"C:\\Program Files (x86)\\osu!\\osu!.exe",
+		L"C:\\Program Files\\osu!\\osu!.exe",
+	};
+	for (const wchar_t* p : fallbackPaths) {
+		if (fs::exists(p)) {
+			g_osuPath = p;
+			return;
+		}
+	}
+
+	// Pre-fill default %LOCALAPPDATA%\osu!\osu!.exe path if not found
+	if (!defaultLocalPath.empty())
+		g_osuPath = defaultLocalPath;
 }
 
 static void SyncInputsToState() {

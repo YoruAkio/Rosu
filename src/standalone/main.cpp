@@ -18,8 +18,9 @@
 #include <string>
 #include <vector>
 
-#include "../osu-relife/resource.h"
-#include "../osu-relife/version.h"
+#include "common/resource.h"
+#include "common/version.h"
+#include "common/utils.hpp"
 
 namespace fs = std::filesystem;
 
@@ -57,23 +58,8 @@ static HWND g_statusLabel = NULL;
 static fs::path g_backupPath;
 static std::vector<NetAdapter> g_adapters;
 
-static std::wstring AnsiToWide(const std::string& str) {
-	if (str.empty()) return L"";
-	int len = MultiByteToWideChar(CP_UTF8, 0, str.c_str(), -1, NULL, 0);
-	std::wstring result(len > 0 ? len - 1 : 0, L'\0');
-	if (len > 1)
-		MultiByteToWideChar(CP_UTF8, 0, str.c_str(), -1, &result[0], len);
-	return result;
-}
-
-static std::string WideToAnsi(const std::wstring& str) {
-	if (str.empty()) return "";
-	int len = WideCharToMultiByte(CP_UTF8, 0, str.c_str(), -1, NULL, 0, NULL, NULL);
-	std::string result(len > 0 ? len - 1 : 0, '\0');
-	if (len > 1)
-		WideCharToMultiByte(CP_UTF8, 0, str.c_str(), -1, &result[0], len, NULL, NULL);
-	return result;
-}
+static std::wstring AnsiToWide(const std::string& str) { return rosu::ToWide(str, CP_UTF8); }
+static std::string WideToAnsi(const std::wstring& str) { return rosu::ToNarrow(str, CP_UTF8); }
 
 static bool ReadRegString(HKEY root, const wchar_t* subKey, const wchar_t* valueName, REGSAM samExtra, std::wstring& out) {
 	HKEY hKey = NULL;
@@ -114,38 +100,8 @@ static bool DeleteRegValue(HKEY root, const wchar_t* subKey, const wchar_t* valu
 	return res == ERROR_SUCCESS || res == ERROR_FILE_NOT_FOUND;
 }
 
-static std::wstring RandomHexW(int length) {
-	static const wchar_t* HEX = L"0123456789ABCDEF";
-	std::wstring s;
-	s.reserve(length);
-	for (int i = 0; i < length; i++)
-		s.push_back(HEX[rand() % 16]);
-	return s;
-}
-
-// Locally administered unicast MAC (second hex digit in {2, 6, A, E}) so Wi-Fi & Ethernet drivers accept it
-static std::wstring RandomMacW() {
-	static const wchar_t LAA_NIBBLES[4] = { L'2', L'6', L'A', L'E' };
-	std::wstring mac = RandomHexW(12);
-	mac[1] = LAA_NIBBLES[rand() % 4];
-	return mac;
-}
-
-static std::wstring RandomGuidNoBracesW() {
-	GUID guid{};
-	CoCreateGuid(&guid);
-	OLECHAR* guidStr = NULL;
-	if (FAILED(StringFromCLSID(guid, &guidStr)) || !guidStr)
-		return L"00000000-0000-0000-0000-000000000000";
-
-	std::wstring res(guidStr);
-	CoTaskMemFree(guidStr);
-	if (res.size() >= 2 && res.front() == L'{' && res.back() == L'}')
-		res = res.substr(1, res.size() - 2);
-	std::transform(res.begin(), res.end(), res.begin(),
-		[](wchar_t c) { return static_cast<wchar_t>(std::towlower(c)); });
-	return res;
-}
+static std::wstring RandomMacW() { return rosu::RandomLocalMacW(); }
+static std::wstring RandomGuidNoBracesW() { return rosu::ToWide(rosu::RandomGuidNoBraces(true), CP_UTF8); }
 
 static std::wstring CleanMacHex(const std::wstring& raw) {
 	std::wstring clean;

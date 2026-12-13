@@ -1,7 +1,7 @@
 // Microsoft Visual C++ generated resource script.
 //
-#include "resource.h"
-#include "version.h"
+#include "common/resource.h"
+#include "common/version.h"
 
 #define APSTUDIO_READONLY_SYMBOLS
 /////////////////////////////////////////////////////////////////////////////
@@ -48,13 +48,13 @@ END
 
 // Icon with lowest ID value placed first to ensure application icon
 // remains consistent on all systems.
-IDI_ICON1               ICON                    "..\\ressources\\relife256.ico"
+IDI_ICON1               ICON                    "..\\..\\assets\\relife256.ico"
 
-IDI_ICON2               ICON                    "..\\ressources\\relife16.ico"
+IDI_ICON2               ICON                    "..\\..\\assets\\relife16.ico"
 
-IDI_ICON3               ICON                    "..\\ressources\\relife32.ico"
+IDI_ICON3               ICON                    "..\\..\\assets\\relife32.ico"
 
-IDI_ICON4               ICON                    "..\\ressources\\relife48.ico"
+IDI_ICON4               ICON                    "..\\..\\assets\\relife48.ico"
 
 
 /////////////////////////////////////////////////////////////////////////////

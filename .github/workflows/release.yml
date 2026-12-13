@@ -24,7 +24,7 @@ jobs:
       - name: Read app version
         id: meta
         run: |
-          $version = (Get-Content -Path "osu-relife/VERSION" -Raw).Trim()
+          $version = (Get-Content -Path "src/VERSION" -Raw).Trim()
           $title = "V$version"
           $tag = if ("${{ github.ref_type }}" -eq "tag") { "${{ github.ref_name }}" } else { $title }
           "version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Append

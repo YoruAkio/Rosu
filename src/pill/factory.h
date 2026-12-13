@@ -1,6 +1,7 @@
 #ifndef _H_FACTORY
 #define _H_FACTORY
 #include "hooks.h"
+#include "common/utils.hpp"
 #include <shlwapi.h>
 #include <cstring>
 #include <string>
@@ -13,33 +14,10 @@
 #define MAX_HWID 128
 #define MAX_UNINSTALLID 40
 
-inline void CopyStr(char* dest, size_t destSize, const char* src) {
-	if (!dest || destSize == 0) return;
-	if (!src) {
-		dest[0] = '\0';
-		return;
-	}
-	strncpy(dest, src, destSize - 1);
-	dest[destSize - 1] = '\0';
-}
+using rosu::CopyStr;
 
-inline std::wstring AnsiToWide(const char* str) {
-	if (!str || !str[0]) return L"";
-	int len = MultiByteToWideChar(CP_ACP, 0, str, -1, NULL, 0);
-	std::wstring result(len > 0 ? len - 1 : 0, L'\0');
-	if (len > 1)
-		MultiByteToWideChar(CP_ACP, 0, str, -1, &result[0], len);
-	return result;
-}
-
-inline std::string WideToAnsi(const wchar_t* str) {
-	if (!str || !str[0]) return "";
-	int len = WideCharToMultiByte(CP_ACP, 0, str, -1, NULL, 0, NULL, NULL);
-	std::string result(len > 0 ? len - 1 : 0, '\0');
-	if (len > 1)
-		WideCharToMultiByte(CP_ACP, 0, str, -1, &result[0], len, NULL, NULL);
-	return result;
-}
+inline std::wstring AnsiToWide(const char* str) { return rosu::ToWide(str); }
+inline std::string WideToAnsi(const wchar_t* str) { return rosu::ToNarrow(str); }
 
 PIP_ADAPTER_ADDRESSES GetMAC();
 BSTR GetSerialNumber();

@@ -1,4 +1,4 @@
-#include "Modes.h"
+#include "modes.h"
 
 int main(int argc, char* argv[]) {
 

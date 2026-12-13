@@ -1,4 +1,4 @@
-#include "Modes.h"
+#include "modes.h"
 
 int SwitchMode(int argc, char* argv[]) {
 	EnsureAdmin(argc, argv);

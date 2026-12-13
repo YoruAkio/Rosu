@@ -5,8 +5,8 @@ param(
 
 $ErrorActionPreference = "Stop"
 $Root = Split-Path -Parent $PSScriptRoot
-$VersionFile = Join-Path $Root "osu-relife\VERSION"
-$HeaderFile = Join-Path $Root "osu-relife\version.h"
+$VersionFile = Join-Path $Root "src\VERSION"
+$HeaderFile = Join-Path $Root "src\common\version.h"
 $InstallerFile = Join-Path $Root "installer\installer.iss"
 $Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 
@@ -90,8 +90,8 @@ if (Test-Path $InstallerFile) {
 
 Write-Output "Version updated: $Current -> $NewVersion"
 Write-Output "Updated files:"
-Write-Output "  - osu-relife\VERSION"
-Write-Output "  - osu-relife\version.h"
+Write-Output "  - src\VERSION"
+Write-Output "  - src\common\version.h"
 if (Test-Path $InstallerFile) {
     Write-Output "  - installer\installer.iss"
 }

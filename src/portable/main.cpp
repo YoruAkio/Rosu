@@ -15,8 +15,9 @@
 #include <string>
 #include <vector>
 
-#include "../osu-relife/resource.h"
-#include "../osu-relife/version.h"
+#include "common/resource.h"
+#include "common/version.h"
+#include "common/utils.hpp"
 
 namespace fs = std::filesystem;
 
@@ -59,65 +60,9 @@ static fs::path g_portableCfgPath;
 static std::wstring g_osuPath;
 static std::vector<Profile> g_profiles;
 
-static std::wstring AnsiToWide(const std::string& str) {
-	if (str.empty()) return L"";
-	int len = MultiByteToWideChar(CP_ACP, 0, str.c_str(), -1, NULL, 0);
-	std::wstring result(len > 0 ? len - 1 : 0, L'\0');
-	if (len > 1)
-		MultiByteToWideChar(CP_ACP, 0, str.c_str(), -1, &result[0], len);
-	return result;
-}
-
-static std::string WideToAnsi(const std::wstring& str) {
-	if (str.empty()) return "";
-	int len = WideCharToMultiByte(CP_ACP, 0, str.c_str(), -1, NULL, 0, NULL, NULL);
-	std::string result(len > 0 ? len - 1 : 0, '\0');
-	if (len > 1)
-		WideCharToMultiByte(CP_ACP, 0, str.c_str(), -1, &result[0], len, NULL, NULL);
-	return result;
-}
-
-static std::string NormalizeServerHost(const std::string& input) {
-	size_t start = 0;
-	while (start < input.size() && std::isspace(static_cast<unsigned char>(input[start])))
-		start++;
-	size_t end = input.size();
-	while (end > start && std::isspace(static_cast<unsigned char>(input[end - 1])))
-		end--;
-	std::string s = input.substr(start, end - start);
-	if (s.empty())
-		return "";
-
-	size_t schemePos = s.find("://");
-	if (schemePos != std::string::npos)
-		s = s.substr(schemePos + 3);
-
-	size_t pathPos = s.find_first_of("/?#");
-	if (pathPos != std::string::npos)
-		s = s.substr(0, pathPos);
-
-	size_t colonPos = s.find(':');
-	if (colonPos != std::string::npos)
-		s = s.substr(0, colonPos);
-
-	std::string lower = s;
-	std::transform(lower.begin(), lower.end(), lower.begin(),
-		[](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-	if (lower == "bancho" || lower == "ppy.sh" || lower == "osu.ppy.sh")
-		return "";
-
-	return s;
-}
-
-static std::string RandomHEX(int length) {
-	std::string hex;
-	hex.reserve(length);
-	for (int i = 0; i < length; i++) {
-		int x = rand() % 16;
-		hex.push_back(x > 9 ? static_cast<char>('A' + (x - 10)) : static_cast<char>('0' + x));
-	}
-	return hex;
-}
+static std::wstring AnsiToWide(const std::string& str) { return rosu::ToWide(str); }
+static std::string WideToAnsi(const std::wstring& str) { return rosu::ToNarrow(str); }
+static std::string NormalizeServerHost(const std::string& input) { return rosu::NormalizeServerHost(input); }
 
 static std::string RandomMAC() {
 	int count = rand() % 4 + 1;
@@ -125,28 +70,18 @@ static std::string RandomMAC() {
 	std::string mac;
 	for (int i = 0; i < count + emptyCount; i++) {
 		if (i < count)
-			mac += RandomHEX(12);
+			mac += rosu::RandomHex(12);
 		mac += '.';
 	}
 	return mac;
 }
 
 static std::string RandomSerial() {
-	return RandomHEX(rand() % 7 + 8);
+	return rosu::RandomHex(rand() % 7 + 8);
 }
 
 static std::string RandomUninstallID() {
-	GUID guid{};
-	CoCreateGuid(&guid);
-	OLECHAR* guidString = NULL;
-	if (FAILED(StringFromCLSID(guid, &guidString)) || !guidString)
-		return "00000000-0000-0000-0000-000000000000";
-
-	std::string res = WideToAnsi(guidString);
-	CoTaskMemFree(guidString);
-	if (res.size() >= 2 && res.front() == '{' && res.back() == '}')
-		return res.substr(1, res.size() - 2);
-	return res;
+	return rosu::RandomGuidNoBraces(false);
 }
 
 static void RandomizeProfile(Profile& p) {

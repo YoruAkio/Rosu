@@ -1,13 +1,13 @@
 #include <winresrc.h>
-#include "../osu-relife/resource.h"
-#include "../osu-relife/version.h"
+#include "common/resource.h"
+#include "common/version.h"
 
 1 24 "standalone.manifest"
 
-IDI_ICON1 ICON "..\\ressources\\relife256.ico"
-IDI_ICON2 ICON "..\\ressources\\relife16.ico"
-IDI_ICON3 ICON "..\\ressources\\relife32.ico"
-IDI_ICON4 ICON "..\\ressources\\relife48.ico"
+IDI_ICON1 ICON "..\\..\\assets\\relife256.ico"
+IDI_ICON2 ICON "..\\..\\assets\\relife16.ico"
+IDI_ICON3 ICON "..\\..\\assets\\relife32.ico"
+IDI_ICON4 ICON "..\\..\\assets\\relife48.ico"
 
 VS_VERSION_INFO VERSIONINFO
  FILEVERSION APP_VERSION_MAJOR,APP_VERSION_MINOR,APP_VERSION_PATCH,0

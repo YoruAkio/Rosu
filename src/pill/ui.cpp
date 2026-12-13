@@ -1,7 +1,7 @@
 #define _CRT_SECURE_NO_WARNINGS
 #include "ui.h"
 #include "factory.h"
-#include "../osu-relife/version.h"
+#include "common/version.h"
 #include <CommCtrl.h>
 
 #define HINST_THISCOMPONENT GetModuleHandle(NULL)

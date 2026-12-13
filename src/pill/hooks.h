@@ -6,7 +6,7 @@
 #include <iphlpapi.h>
 #include <wbemcli.h>
 #include <string>
-#include "../MinHook/MinHook.h"
+#include <MinHook.h>
 
 typedef ULONG(__stdcall *GETADAPTERSADDRESSES)(ULONG, ULONG, PVOID, PIP_ADAPTER_ADDRESSES, PULONG);
 typedef HRESULT(__stdcall *WMIGET)(void* pThis, LPCWSTR, LONG, VARIANTARG*, CIMTYPE, LONG);

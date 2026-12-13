@@ -1,8 +1,8 @@
 #ifndef _H_MODES
 #define _H_MODES
 #define _CRT_SECURE_NO_WARNINGS
-#include "Raymond.h"
-#include "Utils.h"
+#include "raymond.h"
+#include "utils.h"
 #include <chrono>
 #include <cstdio>
 #include <thread>

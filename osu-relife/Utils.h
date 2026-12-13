@@ -4,6 +4,7 @@
 #include <windows.h>
 #include <tlhelp32.h>
 #include <fstream>
+#include <string>
 #include <shellapi.h>
 
 /// PROC

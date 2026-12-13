@@ -1,8 +1,9 @@
 #define _CRT_SECURE_NO_WARNINGS
 #include "ui.h"
 #include "factory.h"
+#include "../osu-relife/version.h"
 #include <CommCtrl.h>
-#include <atlstr.h>
+
 #define HINST_THISCOMPONENT GetModuleHandle(NULL)
 #define LOAD_BTN 4800
 #define ADD_BTN 4801
@@ -10,216 +11,183 @@
 #define PICKER_COMBO 4803
 #define GENERATE_BTN 4804
 #define NAME_INPUT 4805
-#define NAME_BTN 4805
-#define SERV_COMBO 4806
+#define NAME_BTN 4806
+#define SERV_INPUT 4807
 
-
-
-
-HINSTANCE  inj_hModule;          //Injected Modules Handle
-HWND       prnt_hWnd;
-HWND picker_combo;
-HWND mac_input;
-HWND hwid_input;
-HWND uninstall_input;
+HINSTANCE inj_hModule = NULL;
+HWND prnt_hWnd = NULL;
+HWND main_hwnd = NULL;
+HWND picker_combo = NULL;
+HWND mac_input = NULL;
+HWND hwid_input = NULL;
+HWND uninstall_input = NULL;
 HWND messageBox = NULL;
 HWND name_input = NULL;
-HWND serv_picker;
-std::wstring hostname_s;
+HWND serv_input = NULL;
 
-TCHAR** t_profiles = NULL;
-TCHAR A[MAX_NAME];
+static void SyncServerFromInput() {
+	if (!serv_input) return;
 
-const wchar_t *GetWC(const char *c)
-{
-	const size_t cSize = strlen(c) + 1;
-	wchar_t* wc = new wchar_t[cSize];
-	mbstowcs(wc, c, cSize);
-
-	return wc;
+	wchar_t wServer[MAX_HOST] = L"";
+	GetWindowTextW(serv_input, wServer, MAX_HOST);
+	std::string serverUtf8 = WideToAnsi(wServer);
+	SetServer(serverUtf8.c_str());
 }
 
 void RefreshUI() {
-	
-	if (t_profiles != NULL) {
-		for (int i = 0; i < profilesCount; i++) {
-			free(t_profiles[i]);
-		}
-		free(t_profiles);
-	}
-	t_profiles = (TCHAR**)malloc(profilesCount * sizeof(TCHAR*));
+	SendMessageW(picker_combo, CB_RESETCONTENT, 0, 0);
 
 	profile* curr = first_profile;
-	int i = 0;
 	while (curr) {
-		t_profiles[i] = (TCHAR*)calloc(MAX_NAME, sizeof(TCHAR));
-		wcscpy_s(t_profiles[i], sizeof(A) / sizeof(TCHAR), CA2W(curr->name));
+		std::wstring wName = AnsiToWide(curr->name);
+		SendMessageW(picker_combo, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(wName.c_str()));
 		curr = curr->next;
-		i++;
 	}
 
-	SendMessage(picker_combo, (UINT)CB_RESETCONTENT, 0, 0);
+	SendMessageW(picker_combo, CB_SETCURSEL, static_cast<WPARAM>(GetSelectedProfileIndex()), 0);
+	SendMessageW(mac_input, EM_SETREADONLY, 1, 0);
+	SendMessageW(hwid_input, EM_SETREADONLY, 1, 0);
+	SendMessageW(uninstall_input, EM_SETREADONLY, 1, 0);
 
-	int  k = 0;
-	memset(&A, 0, sizeof(A));
-	for (k = 0; k < profilesCount; k++)
-	{
-		wcscpy_s(A, sizeof(A) / sizeof(TCHAR), (TCHAR*)t_profiles[k]);
+	profile* selected = GetSelectedProfile();
+	if (!selected) return;
 
-		// Add string to combobox.
-		SendMessage(picker_combo, (UINT)CB_ADDSTRING, (WPARAM)0, (LPARAM)A);
-	}
-	SendMessage(picker_combo, CB_SETCURSEL, (WPARAM)GetSelectedProfileIndex(), (LPARAM)0);
-	SendMessage(mac_input, EM_SETREADONLY, 1, 0);
-	SendMessage(hwid_input, EM_SETREADONLY, 1, 0);
-	SendMessage(uninstall_input, EM_SETREADONLY, 1, 0);
+	std::wstring wMac = AnsiToWide(selected->mac);
+	std::wstring wHwid = AnsiToWide(selected->hwid);
+	std::wstring wUninstall = AnsiToWide(selected->uninstallID);
+	std::wstring wServer = AnsiToWide(selected->server);
 
-	auto selected = GetSelectedProfile();
-	SendMessage(mac_input, WM_SETTEXT, 0, (LPARAM)((TCHAR*)CA2W(selected->mac)));
-	SendMessage(hwid_input, WM_SETTEXT, 0, (LPARAM)((TCHAR*)CA2W(selected->hwid)));
-	SendMessage(uninstall_input, WM_SETTEXT, 0, (LPARAM)((TCHAR*)CA2W(selected->uninstallID)));
-	SendMessage(serv_picker, CB_SETCURSEL, (WPARAM)selected->serverID, (LPARAM)0);
+	SendMessageW(mac_input, WM_SETTEXT, 0, reinterpret_cast<LPARAM>(wMac.c_str()));
+	SendMessageW(hwid_input, WM_SETTEXT, 0, reinterpret_cast<LPARAM>(wHwid.c_str()));
+	SendMessageW(uninstall_input, WM_SETTEXT, 0, reinterpret_cast<LPARAM>(wUninstall.c_str()));
+	SendMessageW(serv_input, WM_SETTEXT, 0, reinterpret_cast<LPARAM>(wServer.c_str()));
 }
 
-LRESULT CALLBACK DLLWindowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam)
-{
-	switch (message)
-	{
-
-
+LRESULT CALLBACK DLLWindowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) {
+	switch (message) {
 	case WM_COMMAND:
-		if (HIWORD(wParam) == CBN_SELCHANGE)
-		{
-			int ItemIndex = SendMessage((HWND)lParam, (UINT)CB_GETCURSEL, (WPARAM)0, (LPARAM)0);
-
-			if (LOWORD(wParam) == PICKER_COMBO)
+		if (HIWORD(wParam) == CBN_SELCHANGE && LOWORD(wParam) == PICKER_COMBO) {
+			SyncServerFromInput();
+			int ItemIndex = static_cast<int>(SendMessageW(reinterpret_cast<HWND>(lParam), CB_GETCURSEL, 0, 0));
+			if (ItemIndex >= 0) {
 				SetSelected(ItemIndex);
-			else
-				SetServer(ItemIndex);
-
-			RefreshUI();
+				RefreshUI();
+			}
+			break;
 		}
-		switch (wParam)
-		{
-		case (LOAD_BTN):
-			hostname_s = GetWC(servers[GetSelectedProfile()->serverID]);
-			hostname_s += L".osu-relife.ga";
-			StrCpyW(server_host, hostname_s.c_str());
-
+		switch (LOWORD(wParam)) {
+		case LOAD_BTN:
+			SyncServerFromInput();
 			SaveToDisk();
 			PostQuitMessage(0);
 			break;
-		case (GENERATE_BTN):
+		case GENERATE_BTN:
+			SyncServerFromInput();
 			RandomizeSelected();
 			RefreshUI();
 			break;
-		case (DEL_BTN):
+		case DEL_BTN:
 			DeleteSelected();
 			RefreshUI();
 			break;
-		case (ADD_BTN):
+		case ADD_BTN:
 			ShowWindow(messageBox, SW_SHOW);
 			break;
-		case (NAME_BTN):
-
-			char text[MAX_NAME];
-			LRESULT result = SendMessage(name_input, WM_GETTEXT, sizeof(text), LPARAM(text));
-			
-			AddProfile(text);
+		case NAME_BTN: {
+			wchar_t wText[MAX_NAME] = L"";
+			GetWindowTextW(name_input, wText, MAX_NAME);
+			std::string nameStr = WideToAnsi(wText);
+			SyncServerFromInput();
+			AddProfile(nameStr.c_str());
 			RefreshUI();
 			ShowWindow(messageBox, SW_HIDE);
 			break;
 		}
+		}
+		break;
+	case WM_CLOSE:
+		if (hwnd == messageBox) {
+			ShowWindow(messageBox, SW_HIDE);
+			return 0;
+		}
+		SyncServerFromInput();
+		SaveToDisk();
+		DestroyWindow(hwnd);
 		break;
 	case WM_DESTROY:
-		PostQuitMessage(0);
+		if (hwnd == main_hwnd)
+			PostQuitMessage(0);
 		break;
 	default:
-		return DefWindowProc(hwnd, message, wParam, lParam);
+		return DefWindowProcW(hwnd, message, wParam, lParam);
 	}
 	return 0;
 }
 
-BOOL RegisterDLLWindowClass(const wchar_t szClassName[])
-{
-	WNDCLASSEX wc;
+BOOL RegisterDLLWindowClass(const wchar_t szClassName[]) {
+	WNDCLASSEXW wc{};
+	wc.cbSize = sizeof(WNDCLASSEXW);
 	wc.hInstance = inj_hModule;
-	wc.lpszClassName = (LPCWSTR)L"RelifePill";
-	wc.lpszClassName = (LPCWSTR)szClassName;
+	wc.lpszClassName = szClassName;
 	wc.lpfnWndProc = DLLWindowProc;
 	wc.style = CS_DBLCLKS;
-	wc.cbSize = sizeof(WNDCLASSEX);
-	wc.hIcon = LoadIcon(NULL, IDI_APPLICATION);
-	wc.hIconSm = LoadIcon(NULL, IDI_APPLICATION);
-	wc.hCursor = LoadCursor(NULL, IDC_ARROW);
+	wc.hIcon = LoadIconW(NULL, IDI_APPLICATION);
+	wc.hIconSm = LoadIconW(NULL, IDI_APPLICATION);
+	wc.hCursor = LoadCursorW(NULL, IDC_ARROW);
 	wc.lpszMenuName = NULL;
 	wc.cbClsExtra = 0;
 	wc.cbWndExtra = 0;
-	wc.hbrBackground = (HBRUSH)COLOR_WINDOW;
-	if (!RegisterClassEx(&wc))
-		return 0;
+	wc.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_WINDOW);
+	if (!RegisterClassExW(&wc))
+		return FALSE;
+	return TRUE;
 }
 
 void Initialize_UI(HINSTANCE mod) {
 	inj_hModule = mod;
 
 	SetProcessDPIAware();
-	MSG messages;
+	MSG messages{};
 	RegisterDLLWindowClass(L"RelifePill");
-	prnt_hWnd = FindWindow(L"Window Injected Into ClassName", L"Window Injected Into Caption");
-	HWND hwnd = CreateWindowEx(0, L"RelifePill", L"Osu-Relife v0.5 by hq.af <github.com/hq-af>", WS_EX_PALETTEWINDOW, CW_USEDEFAULT, CW_USEDEFAULT, 400, 275, prnt_hWnd, NULL, inj_hModule, NULL);
-	ShowWindow(hwnd, SW_SHOWNORMAL);
+	prnt_hWnd = FindWindowW(L"Window Injected Into ClassName", L"Window Injected Into Caption");
+	main_hwnd = CreateWindowExW(0, L"RelifePill", L"Osu-Relife v" APP_VERSION_W L" by hq.af <github.com/hq-af>", WS_EX_PALETTEWINDOW, CW_USEDEFAULT, CW_USEDEFAULT, 400, 275, prnt_hWnd, NULL, inj_hModule, NULL);
+	ShowWindow(main_hwnd, SW_SHOWNORMAL);
 
-	messageBox = CreateWindowEx(0, L"RelifePill", L"Add profile", WS_EX_PALETTEWINDOW, CW_USEDEFAULT, CW_USEDEFAULT, 300, 150, hwnd, NULL, inj_hModule, NULL);
-	name_input = CreateWindow(WC_EDIT, L"custom", WS_CHILD | WS_VISIBLE | WS_BORDER | ES_AUTOHSCROLL, 10, 20, 275, 25, messageBox, (HMENU)NAME_INPUT, HINST_THISCOMPONENT, 0);
-	auto name_btn = CreateWindow(WC_BUTTON, L"Add", WS_TABSTOP | WS_VISIBLE | WS_CHILD | BS_DEFPUSHBUTTON, 185, 70, 100, 30, messageBox, (HMENU)NAME_BTN, HINST_THISCOMPONENT, 0);
+	messageBox = CreateWindowExW(0, L"RelifePill", L"Add profile", WS_EX_PALETTEWINDOW, CW_USEDEFAULT, CW_USEDEFAULT, 300, 150, main_hwnd, NULL, inj_hModule, NULL);
+	name_input = CreateWindowW(WC_EDITW, L"custom", WS_CHILD | WS_VISIBLE | WS_BORDER | ES_AUTOHSCROLL, 10, 20, 275, 25, messageBox, reinterpret_cast<HMENU>(NAME_INPUT), HINST_THISCOMPONENT, 0);
+	HWND name_btn = CreateWindowW(WC_BUTTONW, L"Add", WS_TABSTOP | WS_VISIBLE | WS_CHILD | BS_DEFPUSHBUTTON, 185, 70, 100, 30, messageBox, reinterpret_cast<HMENU>(NAME_BTN), HINST_THISCOMPONENT, 0);
 	ShowWindow(name_btn, SW_SHOW);
-	ShowWindow(mac_input, SW_SHOW);
 
-	
+	HWND picker_label = CreateWindowW(WC_STATICW, L"Profile :", WS_CHILD | WS_VISIBLE, 10, 20, 100, 18, main_hwnd, 0, HINST_THISCOMPONENT, 0);
+	HWND mac_label = CreateWindowW(WC_STATICW, L"MAC :", WS_CHILD | WS_VISIBLE, 10, 70, 100, 18, main_hwnd, 0, HINST_THISCOMPONENT, 0);
+	HWND hwid_label = CreateWindowW(WC_STATICW, L"HWID :", WS_CHILD | WS_VISIBLE, 10, 98, 100, 18, main_hwnd, 0, HINST_THISCOMPONENT, 0);
+	HWND uninstall_label = CreateWindowW(WC_STATICW, L"UninstallID :", WS_CHILD | WS_VISIBLE, 10, 126, 100, 18, main_hwnd, 0, HINST_THISCOMPONENT, 0);
+	HWND server_label = CreateWindowW(WC_STATICW, L"Server URL :", WS_CHILD | WS_VISIBLE, 10, 156, 100, 18, main_hwnd, 0, HINST_THISCOMPONENT, 0);
+	(void)picker_label; (void)mac_label; (void)hwid_label; (void)uninstall_label; (void)server_label;
 
-	HWND picker_label = CreateWindow(WC_STATIC, L"Profile :", WS_CHILD, 10, 20, 100, 18, hwnd, 0, HINST_THISCOMPONENT, 0);
-	ShowWindow(picker_label, SW_SHOW);
-	HWND mac_label = CreateWindow(WC_STATIC, L"MAC :", WS_CHILD, 10, 70, 100, 18, hwnd, 0, HINST_THISCOMPONENT, 0);
-	ShowWindow(mac_label, SW_SHOW);
-	HWND hwid_label = CreateWindow(WC_STATIC, L"HWID :", WS_CHILD, 10, 98, 100, 18, hwnd, 0, HINST_THISCOMPONENT, 0);
-	ShowWindow(hwid_label, SW_SHOW);
-	HWND uninstall_label = CreateWindow(WC_STATIC, L"UninstallID :", WS_CHILD, 10, 126, 100, 18, hwnd, 0, HINST_THISCOMPONENT, 0);
-	ShowWindow(uninstall_label, SW_SHOW);
+	mac_input = CreateWindowW(WC_EDITW, 0, WS_CHILD | WS_VISIBLE | WS_BORDER | ES_AUTOHSCROLL, 120, 66, 250, 25, main_hwnd, 0, HINST_THISCOMPONENT, 0);
+	hwid_input = CreateWindowW(WC_EDITW, 0, WS_CHILD | WS_VISIBLE | WS_BORDER | ES_AUTOHSCROLL, 120, 94, 250, 25, main_hwnd, 0, HINST_THISCOMPONENT, 0);
+	uninstall_input = CreateWindowW(WC_EDITW, 0, WS_CHILD | WS_VISIBLE | WS_BORDER | ES_AUTOHSCROLL, 120, 124, 250, 25, main_hwnd, 0, HINST_THISCOMPONENT, 0);
+	serv_input = CreateWindowW(WC_EDITW, 0, WS_CHILD | WS_VISIBLE | WS_BORDER | ES_AUTOHSCROLL, 120, 154, 250, 25, main_hwnd, reinterpret_cast<HMENU>(SERV_INPUT), HINST_THISCOMPONENT, 0);
+	SendMessageW(serv_input, EM_SETCUEBANNER, TRUE, reinterpret_cast<LPARAM>(L"Empty for Bancho (e.g. ripple.moe)"));
 
-	mac_input = CreateWindow(WC_EDIT, 0, WS_CHILD | WS_VISIBLE | WS_BORDER | ES_AUTOHSCROLL, 120, 66, 250, 25, hwnd, 0, HINST_THISCOMPONENT, 0);
-	ShowWindow(mac_input, SW_SHOW);
-	hwid_input = CreateWindow(WC_EDIT, 0, WS_CHILD | WS_VISIBLE | WS_BORDER | ES_AUTOHSCROLL, 120, 94, 250, 25, hwnd, 0, HINST_THISCOMPONENT, 0);
-	ShowWindow(hwid_input, SW_SHOW);
-	uninstall_input = CreateWindow(WC_EDIT, 0, WS_CHILD | WS_VISIBLE | WS_BORDER | ES_AUTOHSCROLL, 120, 124, 250, 25, hwnd, 0, HINST_THISCOMPONENT, 0);
-	ShowWindow(uninstall_input, SW_SHOW);
+	CreateWindowW(WC_BUTTONW, L"Random", WS_TABSTOP | WS_VISIBLE | WS_CHILD | BS_DEFPUSHBUTTON, 13, 200, 120, 30, main_hwnd, reinterpret_cast<HMENU>(GENERATE_BTN), HINST_THISCOMPONENT, 0);
+	CreateWindowW(WC_BUTTONW, L"Load/Save", WS_TABSTOP | WS_VISIBLE | WS_CHILD | BS_DEFPUSHBUTTON, 220, 200, 160, 30, main_hwnd, reinterpret_cast<HMENU>(LOAD_BTN), HINST_THISCOMPONENT, 0);
+	CreateWindowW(WC_BUTTONW, L"+", WS_TABSTOP | WS_VISIBLE | WS_CHILD | BS_DEFPUSHBUTTON, 290, 17, 42, 25, main_hwnd, reinterpret_cast<HMENU>(ADD_BTN), HINST_THISCOMPONENT, 0);
+	CreateWindowW(WC_BUTTONW, L"x", WS_TABSTOP | WS_VISIBLE | WS_CHILD | BS_DEFPUSHBUTTON, 337, 17, 42, 25, main_hwnd, reinterpret_cast<HMENU>(DEL_BTN), HINST_THISCOMPONENT, 0);
 
-	HWND generate_btn = CreateWindow(WC_BUTTON, L"Random", WS_TABSTOP | WS_VISIBLE | WS_CHILD | BS_DEFPUSHBUTTON, 13, 200, 120, 30, hwnd, (HMENU)GENERATE_BTN, HINST_THISCOMPONENT, 0);
-	ShowWindow(generate_btn, SW_SHOW);
-	HWND load_btn = CreateWindow(WC_BUTTON, L"Load/Save", WS_TABSTOP | WS_VISIBLE | WS_CHILD | BS_DEFPUSHBUTTON, 220, 200, 160, 30, hwnd, (HMENU)LOAD_BTN, HINST_THISCOMPONENT, 0);
-	ShowWindow(load_btn, SW_SHOW);
-	HWND add_btn = CreateWindow(WC_BUTTON, L"+", WS_TABSTOP | WS_VISIBLE | WS_CHILD | BS_DEFPUSHBUTTON, 290, 17, 42, 25, hwnd, (HMENU)ADD_BTN, HINST_THISCOMPONENT, 0);
-	ShowWindow(add_btn, SW_SHOW);
-	HWND del_btn = CreateWindow(WC_BUTTON, L"x", WS_TABSTOP | WS_VISIBLE | WS_CHILD | BS_DEFPUSHBUTTON, 337, 17, 42, 25, hwnd, (HMENU)DEL_BTN, HINST_THISCOMPONENT, 0);
-	ShowWindow(del_btn, SW_SHOW);
-
-	picker_combo = CreateWindow(WC_COMBOBOX, 0, CBS_DROPDOWNLIST | CBS_HASSTRINGS | WS_CHILD | WS_OVERLAPPED | WS_VISIBLE, 100, 16, 180, 200, hwnd, (HMENU)PICKER_COMBO, HINST_THISCOMPONENT, NULL);
-	ShowWindow(picker_combo, SW_SHOW);
-
-
-	HWND server_label = CreateWindow(WC_STATIC, L"Server :", WS_CHILD, 10, 154, 100, 18, hwnd, 0, HINST_THISCOMPONENT, 0);
-	ShowWindow(server_label, SW_SHOW);
-	serv_picker = CreateWindow(WC_COMBOBOX, 0, CBS_DROPDOWNLIST | CBS_HASSTRINGS | WS_CHILD | WS_OVERLAPPED | WS_VISIBLE, 120, 154, 250, 200, hwnd, (HMENU)SERV_COMBO, HINST_THISCOMPONENT, NULL);
-	ShowWindow(serv_picker, SW_SHOW);
-
-	for (int i=0; i<NB_SERV; i++)
-		SendMessageA(serv_picker, (UINT)CB_ADDSTRING, (WPARAM)0, (LPARAM)servers_labels[i]);
+	picker_combo = CreateWindowW(WC_COMBOBOXW, 0, CBS_DROPDOWNLIST | CBS_HASSTRINGS | WS_CHILD | WS_OVERLAPPED | WS_VISIBLE, 100, 16, 180, 200, main_hwnd, reinterpret_cast<HMENU>(PICKER_COMBO), HINST_THISCOMPONENT, NULL);
 
 	RefreshUI();
-	
-	while (GetMessage(&messages, NULL, 0, 0))
-	{
+
+	while (GetMessageW(&messages, NULL, 0, 0) > 0) {
 		TranslateMessage(&messages);
-		DispatchMessage(&messages);
+		DispatchMessageW(&messages);
 	}
+
+	if (IsWindow(messageBox))
+		DestroyWindow(messageBox);
+	if (IsWindow(main_hwnd))
+		DestroyWindow(main_hwnd);
+	UnregisterClassW(L"RelifePill", inj_hModule);
 }

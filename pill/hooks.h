@@ -1,18 +1,16 @@
 #ifndef _H_HOOKS
 #define _H_HOOKS
 #define WIN32_LEAN_AND_MEAN
-#include <windows.h>
 #include <winsock2.h>
-#include <iphlpapi.h>
 #include <ws2tcpip.h>
+#include <windows.h>
+#include <iphlpapi.h>
 #include <iostream>
-#include <WbemCli.h>
-#include <Wincrypt.h>
-#include <WinTrust.h>
+#include <wbemcli.h>
+#include <wincrypt.h>
+#include <wintrust.h>
 #include <string>
 #include "../MinHook/MinHook.h"
-#pragma comment(lib, "ws2_32.lib")
-#pragma comment(lib, "../MinHook/libMinHook.x86.lib")
 
 typedef ULONG(__stdcall *GETADAPTERSADDRESSES) (ULONG, ULONG, PVOID, PIP_ADAPTER_ADDRESSES, PULONG);
 typedef HRESULT(__stdcall* WMIGET)(void* pThis, LPCWSTR, LONG, VARIANTARG*, CIMTYPE, LONG);
@@ -51,6 +49,7 @@ LSTATUS __stdcall DetourRegQueryValueExW(
 
 
 void Initialize_Hooks();
+void Cleanup_Hooks();
 void MAC_Hook();
 void WMIGet_Hook();
 void RegQuery_Hook();

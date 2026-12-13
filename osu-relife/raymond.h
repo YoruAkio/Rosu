@@ -6,7 +6,6 @@
 #include <shldisp.h>
 #include <shlobj.h>
 #include <exdisp.h>
-#include <atlbase.h>
 #include <stdlib.h>
 
 void ShellExecuteFromExplorer(

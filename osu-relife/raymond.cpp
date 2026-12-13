@@ -1,6 +1,6 @@
 /// https://blogs.msdn.microsoft.com/oldnewthing/20131118-00/?p=2643
 
-#include "Raymond.h"
+#include "raymond.h"
 
 class CCoInitialize {
 public:
@@ -10,37 +10,60 @@ public:
 	HRESULT m_hr;
 };
 
-void FindDesktopFolderView(REFIID riid, void **ppv)
+static void FindDesktopFolderView(REFIID riid, void **ppv)
 {
-	CComPtr<IShellWindows> spShellWindows;
-	spShellWindows.CoCreateInstance(CLSID_ShellWindows);
+	*ppv = NULL;
 
-	CComVariant vtLoc(CSIDL_DESKTOP);
-	CComVariant vtEmpty;
-	long lhwnd;
-	CComPtr<IDispatch> spdisp;
-	spShellWindows->FindWindowSW(
-		&vtLoc, &vtEmpty,
-		SWC_DESKTOP, &lhwnd, SWFO_NEEDDISPATCH, &spdisp);
+	IShellWindows *pShellWindows = NULL;
+	if (FAILED(CoCreateInstance(CLSID_ShellWindows, NULL, CLSCTX_ALL, IID_PPV_ARGS(&pShellWindows))) || !pShellWindows)
+		return;
 
-	CComPtr<IShellBrowser> spBrowser;
-	CComQIPtr<IServiceProvider>(spdisp)->
-		QueryService(SID_STopLevelBrowser,
-			IID_PPV_ARGS(&spBrowser));
+	VARIANT vtLoc;
+	VariantInit(&vtLoc);
+	vtLoc.vt = VT_I4;
+	vtLoc.lVal = CSIDL_DESKTOP;
 
-	CComPtr<IShellView> spView;
-	spBrowser->QueryActiveShellView(&spView);
+	VARIANT vtEmpty;
+	VariantInit(&vtEmpty);
 
-	spView->QueryInterface(riid, ppv);
+	long lhwnd = 0;
+	IDispatch *pdisp = NULL;
+	if (SUCCEEDED(pShellWindows->FindWindowSW(&vtLoc, &vtEmpty, SWC_DESKTOP, &lhwnd, SWFO_NEEDDISPATCH, &pdisp)) && pdisp) {
+		IServiceProvider *pServiceProvider = NULL;
+		if (SUCCEEDED(pdisp->QueryInterface(IID_PPV_ARGS(&pServiceProvider))) && pServiceProvider) {
+			IShellBrowser *pBrowser = NULL;
+			if (SUCCEEDED(pServiceProvider->QueryService(SID_STopLevelBrowser, IID_PPV_ARGS(&pBrowser))) && pBrowser) {
+				IShellView *pView = NULL;
+				if (SUCCEEDED(pBrowser->QueryActiveShellView(&pView)) && pView) {
+					pView->QueryInterface(riid, ppv);
+					pView->Release();
+				}
+				pBrowser->Release();
+			}
+			pServiceProvider->Release();
+		}
+		pdisp->Release();
+	}
+
+	pShellWindows->Release();
 }
 
-void GetDesktopAutomationObject(REFIID riid, void **ppv)
+static void GetDesktopAutomationObject(REFIID riid, void **ppv)
 {
-	CComPtr<IShellView> spsv;
-	FindDesktopFolderView(IID_PPV_ARGS(&spsv));
-	CComPtr<IDispatch> spdispView;
-	spsv->GetItemObject(SVGIO_BACKGROUND, IID_PPV_ARGS(&spdispView));
-	spdispView->QueryInterface(riid, ppv);
+	*ppv = NULL;
+
+	IShellView *psv = NULL;
+	FindDesktopFolderView(IID_PPV_ARGS(&psv));
+	if (!psv)
+		return;
+
+	IDispatch *pdispView = NULL;
+	if (SUCCEEDED(psv->GetItemObject(SVGIO_BACKGROUND, IID_PPV_ARGS(&pdispView))) && pdispView) {
+		pdispView->QueryInterface(riid, ppv);
+		pdispView->Release();
+	}
+
+	psv->Release();
 }
 
 void ShellExecuteFromExplorer(
@@ -52,16 +75,48 @@ void ShellExecuteFromExplorer(
 {
 	CCoInitialize init;
 
-	CComPtr<IShellFolderViewDual> spFolderView;
-	GetDesktopAutomationObject(IID_PPV_ARGS(&spFolderView));
-	CComPtr<IDispatch> spdispShell;
-	spFolderView->get_Application(&spdispShell);
+	IShellFolderViewDual *pFolderView = NULL;
+	GetDesktopAutomationObject(IID_PPV_ARGS(&pFolderView));
+	if (!pFolderView)
+		return;
 
-	CComQIPtr<IShellDispatch2>(spdispShell)
-		->ShellExecute(CComBSTR(pszFile),
-			CComVariant(pszParameters ? pszParameters : L""),
-			CComVariant(pszDirectory ? pszDirectory : L""),
-			CComVariant(pszOperation ? pszOperation : L""),
-			CComVariant(nShowCmd));
+	IDispatch *pdispShell = NULL;
+	if (SUCCEEDED(pFolderView->get_Application(&pdispShell)) && pdispShell) {
+		IShellDispatch2 *pShellDispatch = NULL;
+		if (SUCCEEDED(pdispShell->QueryInterface(IID_PPV_ARGS(&pShellDispatch))) && pShellDispatch) {
+			BSTR bstrFile = SysAllocString(pszFile ? pszFile : L"");
+
+			VARIANT vtParams;
+			VariantInit(&vtParams);
+			vtParams.vt = VT_BSTR;
+			vtParams.bstrVal = SysAllocString(pszParameters ? pszParameters : L"");
+
+			VARIANT vtDir;
+			VariantInit(&vtDir);
+			vtDir.vt = VT_BSTR;
+			vtDir.bstrVal = SysAllocString(pszDirectory ? pszDirectory : L"");
+
+			VARIANT vtOp;
+			VariantInit(&vtOp);
+			vtOp.vt = VT_BSTR;
+			vtOp.bstrVal = SysAllocString(pszOperation ? pszOperation : L"");
+
+			VARIANT vtShow;
+			VariantInit(&vtShow);
+			vtShow.vt = VT_I4;
+			vtShow.lVal = nShowCmd;
+
+			pShellDispatch->ShellExecute(bstrFile, vtParams, vtDir, vtOp, vtShow);
+
+			SysFreeString(bstrFile);
+			VariantClear(&vtParams);
+			VariantClear(&vtDir);
+			VariantClear(&vtOp);
+			VariantClear(&vtShow);
+			pShellDispatch->Release();
+		}
+		pdispShell->Release();
+	}
+
+	pFolderView->Release();
 }
-

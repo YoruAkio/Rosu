@@ -47,18 +47,13 @@ int PrepareInjectMode(int argc, char* argv[]) {
 	newP += getenv("LOCALAPPDATA");
 	newP += "\\relife_profiles.ini";
 
-	FILE* oldconfig = fopen(oldP.c_str(), "r");
+	std::ifstream source(oldP, std::ios::binary);
 
-	if (oldconfig) {
-
-		std::ifstream source(oldconfig);
-		FILE* newconfig = fopen(newP.c_str(), "w");
-		std::ofstream dest(newconfig);
-
+	if (source.is_open()) {
+		std::ofstream dest(newP, std::ios::binary);
 		dest << source.rdbuf();
-
-		fclose(oldconfig);
-		fclose(newconfig);
+		source.close();
+		dest.close();
 
 		remove(oldP.c_str());
 	}
@@ -101,13 +96,11 @@ int InjectMode(int argc, char* argv[]) {
 		cmd += " ";
 	}
 
-	PROCESS_INFORMATION pi;
+	PROCESS_INFORMATION pi{};
 	STARTUPINFOA si{};
 	si.cb = sizeof(STARTUPINFOA);
 
-	std::string real_path_str(GetPathOfExe());
-
-	CreateProcessA(
+	if (!CreateProcessA(
 		0,
 		(LPSTR)cmd.c_str(),
 		0,
@@ -117,24 +110,46 @@ int InjectMode(int argc, char* argv[]) {
 		0,
 		0,
 		&si,
-		&pi);
+		&pi))
+		return 1;
 
+	// Create synchronization event so osu! stays suspended until pill UI & hooks finish outside DllMain loader lock
+	char eventName[64];
+	snprintf(eventName, sizeof(eventName), "Local\\OsuRelifeReady_%lu", pi.dwProcessId);
+	HANDLE hReadyEvent = CreateEventA(NULL, TRUE, FALSE, eventName);
 
 	// Injecting
 	std::string lib_str(GetPathOfExe());
-	auto index = lib_str.rfind("osu-relife.exe");
-	const char* libName = "pill.dll";
-	lib_str.replace(index, 8, "pill.dll");
-	lib_str.resize(lib_str.size() - 6);
+	size_t slash = lib_str.rfind('\\');
+	if (slash != std::string::npos)
+		lib_str = lib_str.substr(0, slash + 1) + "pill.dll";
+	else
+		lib_str = "pill.dll";
 
-	auto lib = lib_str.c_str();
+	const char* lib = lib_str.c_str();
+	size_t libSize = lib_str.size() + 1;
 
-	auto addr = (LPVOID)GetProcAddress(GetModuleHandle("kernel32.dll"), "LoadLibraryA");
-	auto arg = (LPVOID)VirtualAllocEx(pi.hProcess, NULL, strlen(lib), MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
-	WriteProcessMemory(pi.hProcess, arg, lib, strlen(lib), NULL);
-	auto threadID = CreateRemoteThread(pi.hProcess, NULL, 0, (LPTHREAD_START_ROUTINE)addr, arg, NULL, NULL);
+	LPVOID addr = reinterpret_cast<LPVOID>(GetProcAddress(GetModuleHandleA("kernel32.dll"), "LoadLibraryA"));
+	LPVOID arg = VirtualAllocEx(pi.hProcess, NULL, libSize, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+	if (arg && addr) {
+		WriteProcessMemory(pi.hProcess, arg, lib, libSize, NULL);
+		HANDLE hRemoteThread = CreateRemoteThread(pi.hProcess, NULL, 0, reinterpret_cast<LPTHREAD_START_ROUTINE>(addr), arg, 0, NULL);
+		if (hRemoteThread) {
+			WaitForSingleObject(hRemoteThread, INFINITE);
+			CloseHandle(hRemoteThread);
+		}
+		VirtualFreeEx(pi.hProcess, arg, 0, MEM_RELEASE);
+	}
+
+	if (hReadyEvent) {
+		HANDLE waitHandles[2] = { hReadyEvent, pi.hProcess };
+		WaitForMultipleObjects(2, waitHandles, FALSE, INFINITE);
+		CloseHandle(hReadyEvent);
+	}
 
 	ResumeThread(pi.hThread);
+	CloseHandle(pi.hThread);
+	CloseHandle(pi.hProcess);
 
 	return 0;
 }

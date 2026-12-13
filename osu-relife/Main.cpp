@@ -4,7 +4,7 @@ int main(int argc, char* argv[]) {
 
 	SetProcessDPIAware();
 
-	if (GetProcessByName("osu!.exe") != NULL && argc > 2)
+	if (GetProcessByName("osu!.exe") != 0 && argc > 2)
 		return ForwardToOsuMode(argc, argv);
 	else if (argc < 2)
 		return SwitchMode(argc, argv);

@@ -33,12 +33,13 @@ int GetProcessByName(PCSTR name)
 
 LPSTR GetPathOfExe()
 {
-	char filename[MAX_PATH];
-	DWORD result = ::GetModuleFileName(
+	static char filename[MAX_PATH] = "";
+	::GetModuleFileNameA(
 		nullptr,
-		(LPSTR)filename,
-		_countof(filename)
+		filename,
+		ARRAYSIZE(filename)
 	);
+	filename[MAX_PATH - 1] = '\0';
 
 	return filename;
 }

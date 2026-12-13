@@ -1,23 +1,45 @@
 #include "hooks.h"
 #include "factory.h"
+#include <cwchar>
 
 GETADAPTERSADDRESSES fpsGetAdaptersAddresses = NULL;
 WMIGET fpsWMIGet = NULL;
 REGQUERYVALUEEXW fpsRegQuery = NULL;
 GETADDRINFOW fpsGetAddrInfoW = NULL;
+CERTGETCERTIFICATECHAIN fpsCertGetCertificateChain = NULL;
+
+static bool IsOsuDomain(PCWSTR pNodeName) {
+	if (!pNodeName) return false;
+
+	const wchar_t* suffix = L".ppy.sh";
+	const size_t suffixLen = 7;
+	size_t len = wcslen(pNodeName);
+
+	if (_wcsicmp(pNodeName, L"ppy.sh") == 0)
+		return true;
+	if (len > suffixLen && _wcsicmp(pNodeName + (len - suffixLen), suffix) == 0)
+		return true;
+
+	return false;
+}
 
 void Initialize_Hooks() {
 	MH_Initialize();
-	//std::cout << "hooks initialized" << std::endl;
+}
+
+void Cleanup_Hooks() {
+	MH_DisableHook(MH_ALL_HOOKS);
+	MH_Uninitialize();
 }
 
 void MAC_Hook() {
+	HMODULE hMod = LoadLibraryW(L"IPHLPAPI.DLL");
+	if (!hMod) return;
+	auto target = reinterpret_cast<LPVOID>(GetProcAddress(hMod, "GetAdaptersAddresses"));
+	if (!target) return;
 
-	auto target = GetProcAddress(LoadLibrary(L"IPHLPAPI.DLL"), "GetAdaptersAddresses");
-
-	MH_CreateHook(target, &DetourGetAdaptersAddresses, (LPVOID*)&fpsGetAdaptersAddresses);
+	MH_CreateHook(target, reinterpret_cast<LPVOID>(&DetourGetAdaptersAddresses), reinterpret_cast<LPVOID*>(&fpsGetAdaptersAddresses));
 	MH_EnableHook(target);
-	//std::cout << "created hook for 'iphlpapi.dll@GetAdaptersAddresses'" << std::endl;
 }
 
 ULONG __stdcall DetourGetAdaptersAddresses(
@@ -28,20 +50,24 @@ ULONG __stdcall DetourGetAdaptersAddresses(
 	PULONG                SizePointer) {
 
 	auto hRet = fpsGetAdaptersAddresses(Family, Flags, Reserved, AdapterAddresses, SizePointer);
-	
-	if (AdapterAddresses != NULL)
-		*AdapterAddresses = *GetMAC();
 
-	//std::cout << "called 'iphlpapi.dll@GetAdaptersAddresses'" << std::endl;
-	
+	if (AdapterAddresses != NULL) {
+		PIP_ADAPTER_ADDRESSES mac = GetMAC();
+		if (mac != NULL)
+			*AdapterAddresses = *mac;
+	}
+
 	return hRet;
 }
 
 void WMIGet_Hook() {
-	auto target = GetProcAddress(LoadLibrary(L"fastprox.dll"), "?Get@CWbemObject@@UAGJPBGJPAUtagVARIANT@@PAJ2@Z");
-	MH_CreateHook(target, &DetourWMIGet, (LPVOID*)&fpsWMIGet);
+	HMODULE hMod = LoadLibraryW(L"fastprox.dll");
+	if (!hMod) return;
+	auto target = reinterpret_cast<LPVOID>(GetProcAddress(hMod, "?Get@CWbemObject@@UAGJPBGJPAUtagVARIANT@@PAJ2@Z"));
+	if (!target) return;
+
+	MH_CreateHook(target, reinterpret_cast<LPVOID>(&DetourWMIGet), reinterpret_cast<LPVOID*>(&fpsWMIGet));
 	MH_EnableHook(target);
-	//std::cout << "created hook for 'fastprox.dll@Get'" << std::endl;
 }
 
 HRESULT __stdcall DetourWMIGet(
@@ -52,28 +78,30 @@ HRESULT __stdcall DetourWMIGet(
 	CIMTYPE pvtType,
 	LONG plFlavor) {
 
-	//std::wcout << "called 'fastprox.dll@Get' : " << wszName << std::endl;
-
 	auto hRet = fpsWMIGet(pThis, wszName, lFlags, pVal, pvtType, plFlavor);
 
-	if (wcscmp(wszName, L"Signature") == 0) {
-		VariantClear(pVal);
-	}
-	else if (wcscmp(wszName, L"SerialNumber") == 0) {
-		VariantClear(pVal);
-		pVal->vt = VT_BSTR;
-		pVal->bstrVal = GetSerialNumber();
+	if (wszName && pVal) {
+		if (wcscmp(wszName, L"Signature") == 0) {
+			VariantClear(pVal);
+		}
+		else if (wcscmp(wszName, L"SerialNumber") == 0) {
+			VariantClear(pVal);
+			pVal->vt = VT_BSTR;
+			pVal->bstrVal = SysAllocString(GetSerialNumber());
+		}
 	}
 
 	return hRet;
 }
 
 void RegQuery_Hook() {
-	auto target = GetProcAddress(LoadLibrary(L"ADVAPI32.DLL"), "RegQueryValueExW");
+	HMODULE hMod = LoadLibraryW(L"ADVAPI32.DLL");
+	if (!hMod) return;
+	auto target = reinterpret_cast<LPVOID>(GetProcAddress(hMod, "RegQueryValueExW"));
+	if (!target) return;
 
-	MH_CreateHook(target, &DetourRegQueryValueExW, (LPVOID*)&fpsRegQuery);
+	MH_CreateHook(target, reinterpret_cast<LPVOID>(&DetourRegQueryValueExW), reinterpret_cast<LPVOID*>(&fpsRegQuery));
 	MH_EnableHook(target);
-	//std::cout << "created hook for 'advapi32.dll@RegQueryValueExW'" << std::endl;
 }
 
 LSTATUS __stdcall DetourRegQueryValueExW(
@@ -84,29 +112,30 @@ LSTATUS __stdcall DetourRegQueryValueExW(
 	LPBYTE  lpData,
 	LPDWORD lpcbData
 ) {
-
 	auto hRet = fpsRegQuery(hKey, lpValueName, lpReserved, lpType, lpData, lpcbData);
 
-	//std::wcout << "called 'advapi32.dll@RegQueryValueExW'" << std::endl;
-	
-	if (lstrcmp((LPCWSTR)lpValueName, L"UninstallID") == 0 && lpData != NULL) {
-		auto tab = GetUninstallID();
-
-		int i = 0;
-		while (lpData[i] != 0) {
-			lpData[i] = tab[i / 2];
-			i += 2;
+	if (lpValueName != NULL && lstrcmpW(reinterpret_cast<LPCWSTR>(lpValueName), L"UninstallID") == 0 && lpData != NULL) {
+		BYTE* tab = GetUninstallID();
+		if (tab != NULL) {
+			int i = 0;
+			while (lpData[i] != 0 && tab[i / 2] != 0) {
+				lpData[i] = tab[i / 2];
+				i += 2;
+			}
 		}
 	}
-	
+
 	return hRet;
 }
 
 void AddrInfoW_Hook() {
-	auto target = GetProcAddress(LoadLibrary(L"WS2_32.dll"), "GetAddrInfoW");
-	MH_CreateHook(target, &DetourGetAddrInfoW, (LPVOID*)&fpsGetAddrInfoW);
+	HMODULE hMod = LoadLibraryW(L"WS2_32.dll");
+	if (!hMod) return;
+	auto target = reinterpret_cast<LPVOID>(GetProcAddress(hMod, "GetAddrInfoW"));
+	if (!target) return;
+
+	MH_CreateHook(target, reinterpret_cast<LPVOID>(&DetourGetAddrInfoW), reinterpret_cast<LPVOID*>(&fpsGetAddrInfoW));
 	MH_EnableHook(target);
-	//std::cout << "created hook for 'WS2_32.dll@GetAddrInfoW'" << std::endl;
 }
 
 INT32 __stdcall DetourGetAddrInfoW(
@@ -115,29 +144,26 @@ INT32 __stdcall DetourGetAddrInfoW(
 	const ADDRINFOW *pHints,
 	PADDRINFOW      *ppResult) {
 
-	//std::wcout << "called 'WS2_32.dll@GetAddrInfoW' : " << pNodeName << std::endl;
+	if (server_host[0] != L'\0' && IsOsuDomain(pNodeName))
+		return fpsGetAddrInfoW(server_host, pServiceName, pHints, ppResult);
 
-	if (last_selected->serverID == 0)
-		return fpsGetAddrInfoW(pNodeName, pServiceName, pHints, ppResult);
-
-	return fpsGetAddrInfoW(server_host, pServiceName, pHints, ppResult);
+	return fpsGetAddrInfoW(pNodeName, pServiceName, pHints, ppResult);
 }
 
-CERTGETCERTIFICATECHAIN fpsCertGetCertificateChain = NULL;
-
 void Hook_CertGetCertificateChain() {
-	auto target = GetProcAddress(LoadLibrary(L"crypt32.dll"), "CertGetCertificateChain");
-	MH_CreateHook(target, &DetourCertGetCertificateChain, (LPVOID*)&fpsCertGetCertificateChain);
+	HMODULE hMod = LoadLibraryW(L"crypt32.dll");
+	if (!hMod) return;
+	auto target = reinterpret_cast<LPVOID>(GetProcAddress(hMod, "CertGetCertificateChain"));
+	if (!target) return;
+
+	MH_CreateHook(target, reinterpret_cast<LPVOID>(&DetourCertGetCertificateChain), reinterpret_cast<LPVOID*>(&fpsCertGetCertificateChain));
 	MH_EnableHook(target);
-	//std::cout << "created hook for 'crypt32.dll@CertGetCertificateChain'" << std::endl;
 }
 
 BOOL __stdcall DetourCertGetCertificateChain(HCERTCHAINENGINE arg0, PCCERT_CONTEXT arg1, LPFILETIME arg2, HCERTSTORE arg3, PCERT_CHAIN_PARA arg4, DWORD arg5, LPVOID arg6, CERT_CHAIN_CONTEXT** arg7) {
-	//std::cout << "called 'crypt32.dll@CertGetCertificateChain'" << std::endl;
-	
 	auto ret = fpsCertGetCertificateChain(arg0, arg1, arg2, arg3, arg4, arg5, arg6, arg7);
 
-	if (last_selected->serverID != 0)
+	if (server_host[0] != L'\0' && arg7 != NULL && *arg7 != NULL)
 		(*arg7)->TrustStatus.dwErrorStatus = 0;
 
 	return ret;

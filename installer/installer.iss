@@ -1,6 +1,6 @@
 [Setup]
 AppName=Osu-Relife
-AppVersion=0.6.0
+AppVersion=0.7.0
 DefaultDirName={pf}\Osu-Relife
 DefaultGroupName=OsuRelife
 UninstallDisplayIcon={app}\osu-relife.exe

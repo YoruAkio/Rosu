@@ -11,14 +11,17 @@ static DWORD WINAPI InitThread(LPVOID lpParam) {
 	srand(static_cast<unsigned int>(time(NULL)));
 
 	Initialize_Factory();
-	Initialize_UI(hModule);
+
+	wchar_t skipUiBuf[8] = L"";
+	DWORD skipUiLen = GetEnvironmentVariableW(L"RELIFE_SKIP_UI", skipUiBuf, 8);
+	if (!(skipUiLen > 0 && wcscmp(skipUiBuf, L"1") == 0)) {
+		Initialize_UI(hModule);
+	}
 
 	Initialize_Hooks();
 	MAC_Hook();
 	WMIGet_Hook();
 	RegQuery_Hook();
-	AddrInfoW_Hook();
-	Hook_CertGetCertificateChain();
 
 	char eventName[64];
 	snprintf(eventName, sizeof(eventName), "Local\\OsuRelifeReady_%lu", GetCurrentProcessId());

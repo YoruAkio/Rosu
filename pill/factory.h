@@ -12,7 +12,6 @@
 #define MAX_MAC_COUNT 20
 #define MAX_HWID 128
 #define MAX_UNINSTALLID 40
-#define MAX_HOST 256
 
 inline void CopyStr(char* dest, size_t destSize, const char* src) {
 	if (!dest || destSize == 0) return;
@@ -50,8 +49,6 @@ void Cleanup_Factory();
 void SetSelected(int index);
 void DeleteSelected();
 void RefreshSelected();
-void SetServer(const char* serverUrl);
-std::string NormalizeServerHost(const char* input);
 
 typedef struct profile {
 	bool selected;
@@ -59,7 +56,6 @@ typedef struct profile {
 	char mac[MAX_MAC];
 	char hwid[MAX_HWID];
 	char uninstallID[MAX_UNINSTALLID];
-	char server[MAX_HOST];
 	profile* next;
 } profile;
 
@@ -82,6 +78,5 @@ extern BSTR serial_number_bstr;
 extern int profilesCount;
 extern profile* first_profile;
 extern profile* last_selected;
-extern wchar_t server_host[MAX_HOST];
 
 #endif

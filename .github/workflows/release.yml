@@ -1,0 +1,73 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+      - "V*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Read app version
+        id: meta
+        run: |
+          $version = (Get-Content -Path "osu-relife/VERSION" -Raw).Trim()
+          $title = "V$version"
+          $tag = if ("${{ github.ref_type }}" -eq "tag") { "${{ github.ref_name }}" } else { $title }
+          "version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "title=$title" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          Write-Host "Version: $version | Title: $title | Tag: $tag"
+
+      - name: Setup MSYS2 (32-bit MinGW GCC)
+        id: msys2
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW32
+          install: mingw-w64-i686-gcc
+          update: false
+          path-type: inherit
+
+      - name: Build binaries
+        shell: cmd
+        env:
+          MINGW32_BIN: ${{ steps.msys2.outputs.msys2-location }}\mingw32\bin
+        run: |
+          build.bat
+
+      - name: Package release archives
+        run: |
+          $title = "${{ steps.meta.outputs.title }}"
+          New-Item -ItemType Directory -Force -Path "dist" | Out-Null
+          Compress-Archive -Force `
+            -Path "Release\osu-relife-portable.exe", "Release\pill.dll", "LICENSE", "README.md" `
+            -DestinationPath "dist\Rosu-$title-portable.zip"
+          Compress-Archive -Force `
+            -Path "Release\osu-relife.exe", "Release\pill.dll", "LICENSE", "README.md" `
+            -DestinationPath "dist\Rosu-$title-ifeo.zip"
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: ${{ steps.meta.outputs.title }}
+          generate_release_notes: true
+          files: |
+            Release/osu-relife.exe
+            Release/osu-relife-portable.exe
+            Release/pill.dll
+            dist/Rosu-${{ steps.meta.outputs.title }}-portable.zip
+            dist/Rosu-${{ steps.meta.outputs.title }}-ifeo.zip

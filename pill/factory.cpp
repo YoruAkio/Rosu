@@ -1,7 +1,5 @@
 #define _CRT_SECURE_NO_WARNINGS
 #include "factory.h"
-#include <algorithm>
-#include <cctype>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -14,7 +12,6 @@ char* uninstallid = NULL;
 BSTR serial_number_bstr = NULL;
 int profilesCount = 0;
 std::wstring real_path;
-wchar_t server_host[MAX_HOST] = L"";
 
 profile* first_profile = NULL;
 profile* last_selected = NULL;
@@ -97,47 +94,6 @@ static void RebuildCachedAdapters() {
 	}
 }
 
-std::string NormalizeServerHost(const char* input) {
-	if (!input) return "";
-
-	std::string s(input);
-	// Trim leading/trailing whitespace
-	size_t start = 0;
-	while (start < s.size() && std::isspace(static_cast<unsigned char>(s[start])))
-		start++;
-	size_t end = s.size();
-	while (end > start && std::isspace(static_cast<unsigned char>(s[end - 1])))
-		end--;
-	s = s.substr(start, end - start);
-
-	if (s.empty())
-		return "";
-
-	// Strip scheme (http:// or https://)
-	size_t schemePos = s.find("://");
-	if (schemePos != std::string::npos)
-		s = s.substr(schemePos + 3);
-
-	// Strip path/query/fragment
-	size_t pathPos = s.find_first_of("/?#");
-	if (pathPos != std::string::npos)
-		s = s.substr(0, pathPos);
-
-	// Strip port
-	size_t colonPos = s.find(':');
-	if (colonPos != std::string::npos)
-		s = s.substr(0, colonPos);
-
-	// Lowercase check for official Bancho
-	std::string lower = s;
-	std::transform(lower.begin(), lower.end(), lower.begin(),
-		[](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-	if (lower == "bancho" || lower == "ppy.sh" || lower == "osu.ppy.sh")
-		return "";
-
-	return s;
-}
-
 profile* GetProfiles() {
 	return first_profile;
 }
@@ -169,11 +125,6 @@ void RefreshSelected() {
 	}
 	serial_number_bstr = SysAllocString(AnsiToWide(serial_number).c_str());
 	uninstallid = selected->uninstallID;
-
-	std::string host = NormalizeServerHost(selected->server);
-	std::wstring wHost = AnsiToWide(host.c_str());
-	wcsncpy(server_host, wHost.c_str(), MAX_HOST - 1);
-	server_host[MAX_HOST - 1] = L'\0';
 }
 
 void SetSelected(int index) {
@@ -259,16 +210,21 @@ void Cleanup_Factory() {
 	}
 	serial_number = NULL;
 	uninstallid = NULL;
-	server_host[0] = L'\0';
 }
 
 void Initialize_Factory() {
-	wchar_t envBuf[MAX_PATH] = L"";
-	DWORD len = GetEnvironmentVariableW(L"LOCALAPPDATA", envBuf, MAX_PATH);
-	if (len == 0 || len >= MAX_PATH)
-		return;
-
-	real_path = std::wstring(envBuf) + L"\\relife_profiles.ini";
+	wchar_t customPath[MAX_PATH] = L"";
+	DWORD customLen = GetEnvironmentVariableW(L"RELIFE_PROFILES_PATH", customPath, MAX_PATH);
+	if (customLen > 0 && customLen < MAX_PATH) {
+		real_path = std::wstring(customPath);
+	}
+	else {
+		wchar_t envBuf[MAX_PATH] = L"";
+		DWORD len = GetEnvironmentVariableW(L"LOCALAPPDATA", envBuf, MAX_PATH);
+		if (len == 0 || len >= MAX_PATH)
+			return;
+		real_path = std::wstring(envBuf) + L"\\relife_profiles.ini";
+	}
 	std::filesystem::path profile_path(real_path);
 
 	if (!std::filesystem::exists(profile_path)) {
@@ -277,7 +233,6 @@ void Initialize_Factory() {
 
 		CopyStr(first_profile->name, sizeof(first_profile->name), "profile1");
 		first_profile->selected = true;
-		first_profile->server[0] = '\0';
 		first_profile->next = NULL;
 		profilesCount = 1;
 		RandomizeSelected();
@@ -332,10 +287,6 @@ void Initialize_Factory() {
 				CopyStr(current_profile->hwid, sizeof(current_profile->hwid), val.c_str());
 			else if (line[0] == 'u')
 				CopyStr(current_profile->uninstallID, sizeof(current_profile->uninstallID), val.c_str());
-			else if (line[0] == 's') {
-				std::string normalized = NormalizeServerHost(val.c_str());
-				CopyStr(current_profile->server, sizeof(current_profile->server), normalized.c_str());
-			}
 		}
 	}
 
@@ -403,8 +354,7 @@ void SaveToDisk() {
 			profiles << (curr->selected ? ">" : "") << '[' << curr->name << ']' << std::endl
 				<< "m_" << curr->mac << std::endl
 				<< "h_" << curr->hwid << std::endl
-				<< "u_" << curr->uninstallID << std::endl
-				<< "s_" << curr->server << std::endl << std::endl;
+				<< "u_" << curr->uninstallID << std::endl << std::endl;
 
 			curr = curr->next;
 		}
@@ -415,7 +365,6 @@ void SaveToDisk() {
 void DeleteSelected() {
 	if (profilesCount <= 1 && first_profile) {
 		CopyStr(first_profile->name, sizeof(first_profile->name), "profile1");
-		first_profile->server[0] = '\0';
 		RandomizeSelected();
 		return;
 	}
@@ -455,7 +404,6 @@ void AddProfile(const char* name) {
 	if (!newp) return;
 
 	CopyStr(newp->name, sizeof(newp->name), (name && name[0]) ? name : "custom");
-	newp->server[0] = '\0';
 	newp->next = first_profile;
 	first_profile = newp;
 
@@ -467,16 +415,4 @@ void AddProfile(const char* name) {
 	newp->selected = true;
 	profilesCount++;
 	RandomizeSelected();
-}
-
-void SetServer(const char* serverUrl) {
-	profile* selected = GetSelectedProfile();
-	if (!selected) return;
-
-	std::string host = NormalizeServerHost(serverUrl);
-	CopyStr(selected->server, sizeof(selected->server), host.c_str());
-
-	std::wstring wHost = AnsiToWide(host.c_str());
-	wcsncpy(server_host, wHost.c_str(), MAX_HOST - 1);
-	server_host[MAX_HOST - 1] = L'\0';
 }

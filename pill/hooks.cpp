@@ -5,23 +5,6 @@
 GETADAPTERSADDRESSES fpsGetAdaptersAddresses = NULL;
 WMIGET fpsWMIGet = NULL;
 REGQUERYVALUEEXW fpsRegQuery = NULL;
-GETADDRINFOW fpsGetAddrInfoW = NULL;
-CERTGETCERTIFICATECHAIN fpsCertGetCertificateChain = NULL;
-
-static bool IsOsuDomain(PCWSTR pNodeName) {
-	if (!pNodeName) return false;
-
-	const wchar_t* suffix = L".ppy.sh";
-	const size_t suffixLen = 7;
-	size_t len = wcslen(pNodeName);
-
-	if (_wcsicmp(pNodeName, L"ppy.sh") == 0)
-		return true;
-	if (len > suffixLen && _wcsicmp(pNodeName + (len - suffixLen), suffix) == 0)
-		return true;
-
-	return false;
-}
 
 void Initialize_Hooks() {
 	MH_Initialize();
@@ -126,45 +109,4 @@ LSTATUS __stdcall DetourRegQueryValueExW(
 	}
 
 	return hRet;
-}
-
-void AddrInfoW_Hook() {
-	HMODULE hMod = LoadLibraryW(L"WS2_32.dll");
-	if (!hMod) return;
-	auto target = reinterpret_cast<LPVOID>(GetProcAddress(hMod, "GetAddrInfoW"));
-	if (!target) return;
-
-	MH_CreateHook(target, reinterpret_cast<LPVOID>(&DetourGetAddrInfoW), reinterpret_cast<LPVOID*>(&fpsGetAddrInfoW));
-	MH_EnableHook(target);
-}
-
-INT32 __stdcall DetourGetAddrInfoW(
-	PCWSTR          pNodeName,
-	PCWSTR          pServiceName,
-	const ADDRINFOW *pHints,
-	PADDRINFOW      *ppResult) {
-
-	if (server_host[0] != L'\0' && IsOsuDomain(pNodeName))
-		return fpsGetAddrInfoW(server_host, pServiceName, pHints, ppResult);
-
-	return fpsGetAddrInfoW(pNodeName, pServiceName, pHints, ppResult);
-}
-
-void Hook_CertGetCertificateChain() {
-	HMODULE hMod = LoadLibraryW(L"crypt32.dll");
-	if (!hMod) return;
-	auto target = reinterpret_cast<LPVOID>(GetProcAddress(hMod, "CertGetCertificateChain"));
-	if (!target) return;
-
-	MH_CreateHook(target, reinterpret_cast<LPVOID>(&DetourCertGetCertificateChain), reinterpret_cast<LPVOID*>(&fpsCertGetCertificateChain));
-	MH_EnableHook(target);
-}
-
-BOOL __stdcall DetourCertGetCertificateChain(HCERTCHAINENGINE arg0, PCCERT_CONTEXT arg1, LPFILETIME arg2, HCERTSTORE arg3, PCERT_CHAIN_PARA arg4, DWORD arg5, LPVOID arg6, CERT_CHAIN_CONTEXT** arg7) {
-	auto ret = fpsCertGetCertificateChain(arg0, arg1, arg2, arg3, arg4, arg5, arg6, arg7);
-
-	if (server_host[0] != L'\0' && arg7 != NULL && *arg7 != NULL)
-		(*arg7)->TrustStatus.dwErrorStatus = 0;
-
-	return ret;
 }

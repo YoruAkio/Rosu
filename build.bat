@@ -10,8 +10,8 @@ set "ROOT=%~dp0"
 set "OUT_DIR=%ROOT%Release"
 set "OBJ_DIR=%ROOT%build\obj"
 
-REM Locate 32-bit GCC toolchain (prefer MSYS2 mingw32, fallback to PATH)
-set "MINGW32_BIN=C:\msys64\mingw32\bin"
+REM Locate 32-bit GCC toolchain (prefer MINGW32_BIN env, MSYS2 mingw32, or PATH)
+if not defined MINGW32_BIN set "MINGW32_BIN=C:\msys64\mingw32\bin"
 if exist "%MINGW32_BIN%\g++.exe" (
     set "PATH=%MINGW32_BIN%;%PATH%"
     set "CC=%MINGW32_BIN%\gcc.exe"
@@ -22,7 +22,12 @@ if exist "%MINGW32_BIN%\g++.exe" (
     if !errorlevel! equ 0 (
         set "CC=i686-w64-mingw32-gcc"
         set "CXX=i686-w64-mingw32-g++"
-        set "WINDRES=i686-w64-mingw32-windres"
+        where i686-w64-mingw32-windres >nul 2>&1
+        if !errorlevel! equ 0 (
+            set "WINDRES=i686-w64-mingw32-windres"
+        ) else (
+            set "WINDRES=windres"
+        )
     ) else (
         echo [ERROR] 32-bit MinGW GCC not found!
         echo Install it via MSYS2: pacman -S mingw-w64-i686-gcc
@@ -34,6 +39,7 @@ if /i "%~1"=="clean" (
     echo Cleaning build artifacts...
     if exist "%ROOT%build" rmdir /s /q "%ROOT%build"
     if exist "%OUT_DIR%\osu-relife.exe" del /q "%OUT_DIR%\osu-relife.exe"
+    if exist "%OUT_DIR%\osu-relife-portable.exe" del /q "%OUT_DIR%\osu-relife-portable.exe"
     if exist "%OUT_DIR%\pill.dll" del /q "%OUT_DIR%\pill.dll"
     echo Done.
     exit /b 0
@@ -43,18 +49,19 @@ if not exist "%OUT_DIR%" mkdir "%OUT_DIR%"
 if not exist "%OBJ_DIR%\minhook" mkdir "%OBJ_DIR%\minhook"
 if not exist "%OBJ_DIR%\pill" mkdir "%OBJ_DIR%\pill"
 if not exist "%OBJ_DIR%\osu-relife" mkdir "%OBJ_DIR%\osu-relife"
+if not exist "%OBJ_DIR%\portable" mkdir "%OBJ_DIR%\portable"
 
 set "CFLAGS=-m32 -O2 -Wall -DNDEBUG"
 set "CXXFLAGS=-m32 -std=c++17 -O2 -Wall -DNDEBUG"
 set "STATIC_FLAGS=-static -static-libgcc -static-libstdc++"
 
-echo [1/4] Building MinHook (x86)...
+echo [1/5] Building MinHook (x86)...
 "%CC%" %CFLAGS% -c "%ROOT%MinHook\src\buffer.c"     -o "%OBJ_DIR%\minhook\buffer.o"     || goto :fail
 "%CC%" %CFLAGS% -c "%ROOT%MinHook\src\hook.c"       -o "%OBJ_DIR%\minhook\hook.o"       || goto :fail
 "%CC%" %CFLAGS% -c "%ROOT%MinHook\src\trampoline.c" -o "%OBJ_DIR%\minhook\trampoline.o" || goto :fail
 "%CC%" %CFLAGS% -c "%ROOT%MinHook\src\hde\hde32.c"  -o "%OBJ_DIR%\minhook\hde32.o"      || goto :fail
 
-echo [2/4] Building pill.dll (x86)...
+echo [2/5] Building pill.dll (x86)...
 set "PILL_DEFS=-DWIN32 -DUNICODE -D_UNICODE -DPILL_EXPORTS -D_WINDOWS -D_USRDLL"
 "%CXX%" %CXXFLAGS% %PILL_DEFS% -c "%ROOT%pill\dllmain.cpp" -o "%OBJ_DIR%\pill\dllmain.o" || goto :fail
 "%CXX%" %CXXFLAGS% %PILL_DEFS% -c "%ROOT%pill\factory.cpp" -o "%OBJ_DIR%\pill\factory.o" || goto :fail
@@ -71,12 +78,12 @@ set "PILL_DEFS=-DWIN32 -DUNICODE -D_UNICODE -DPILL_EXPORTS -D_WINDOWS -D_USRDLL"
     "%OBJ_DIR%\minhook\trampoline.o" ^
     "%OBJ_DIR%\minhook\hde32.o" ^
     -o "%OUT_DIR%\pill.dll" ^
-    -lws2_32 -lole32 -loleaut32 -lshlwapi -lcomctl32 -lgdi32 -luser32 -ladvapi32 -liphlpapi -lcrypt32 || goto :fail
+    -lole32 -loleaut32 -lshlwapi -lcomctl32 -lgdi32 -luser32 -ladvapi32 -liphlpapi || goto :fail
 
-echo [3/4] Compiling osu-relife resources...
+echo [3/5] Compiling osu-relife resources...
 "%WINDRES%" -F pe-i386 -I "%ROOT%osu-relife" "%ROOT%osu-relife\osu-relife.rc" -o "%OBJ_DIR%\osu-relife\osu-relife.res.o" || goto :fail
 
-echo [4/4] Building osu-relife.exe (x86)...
+echo [4/5] Building osu-relife.exe (x86)...
 set "EXE_DEFS=-DWIN32"
 "%CXX%" %CXXFLAGS% %EXE_DEFS% -c "%ROOT%osu-relife\Main.cpp"    -o "%OBJ_DIR%\osu-relife\Main.o"    || goto :fail
 "%CXX%" %CXXFLAGS% %EXE_DEFS% -c "%ROOT%osu-relife\Modes.cpp"   -o "%OBJ_DIR%\osu-relife\Modes.o"   || goto :fail
@@ -92,10 +99,22 @@ set "EXE_DEFS=-DWIN32"
     -o "%OUT_DIR%\osu-relife.exe" ^
     -lole32 -loleaut32 -lshell32 -luuid -ladvapi32 -luser32 || goto :fail
 
+echo [5/5] Building osu-relife-portable.exe (x86)...
+set "PORTABLE_DEFS=-DWIN32 -DUNICODE -D_UNICODE"
+"%WINDRES%" -F pe-i386 -I "%ROOT%portable" "%ROOT%portable\portable.rc" -o "%OBJ_DIR%\portable\portable.res.o" || goto :fail
+"%CXX%" %CXXFLAGS% %PORTABLE_DEFS% -c "%ROOT%portable\main.cpp" -o "%OBJ_DIR%\portable\main.o" || goto :fail
+
+"%CXX%" -m32 -mwindows -municode -O2 %STATIC_FLAGS% ^
+    "%OBJ_DIR%\portable\main.o" ^
+    "%OBJ_DIR%\portable\portable.res.o" ^
+    -o "%OUT_DIR%\osu-relife-portable.exe" ^
+    -lcomdlg32 -lcomctl32 -lole32 -lshell32 -lgdi32 -luser32 || goto :fail
+
 echo.
 echo [SUCCESS] Build complete:
 echo   %OUT_DIR%\pill.dll
 echo   %OUT_DIR%\osu-relife.exe
+echo   %OUT_DIR%\osu-relife-portable.exe
 exit /b 0
 
 :fail
